@@ -324,7 +324,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--crt); outli
 #waiver .table-hint { display: block; }
 
 </style>
-<script>window.BUILD = { target: "web", at: "2026-11-05 13:24" };</script>
+<script>window.BUILD = { target: "web", at: "2026-12-15 10:24" };</script>
 </head>
 <body>
 <div id="viewport">
@@ -3947,7 +3947,8 @@ const WK = (() => {
       g.textAlign = 'left'; g.fillText(dn, 10, LY - 8);
       g.font = FONT(24); g.textAlign = 'right'; g.fillText(pn, w - 10, LY - 8);
       // 閃電：莊家的在左欄上面、玩家的在右欄下面靠右（跟原版一樣）；被扣掉的就不畫（drain 讓它閃幾下再消失）
-      const n = st.max, u = n > 5 ? 2 : n > 4 ? 3 : 4, bw = 7 * u + 3;
+      // 閃電的大小依格數縮放：莊家那排要擠在左欄裡（以前 4 格時會壓到中間的分隔線）
+      const n = st.max, u = Math.min(4, Math.max(2, Math.floor(((DX - 16) / n - 3) / 7))), bw = 7 * u + 3;
       for (let i = 0; i < Math.min(n, st.dealer); i++) bolt(g, 10 + i * bw, LY + 8, u);
       for (let i = 0; i < Math.min(n, st.player); i++) bolt(g, w - 10 - (st.player - i) * bw + 4, h - 10 - 11 * u, u);
       if (st.cuffed && (st.cuffed.dealer || st.cuffed.player)) {
@@ -3958,7 +3959,7 @@ const WK = (() => {
       // 第三局線路被切斷：電量照樣顯示，右上角標「LINE CUT」，畫面上撒幾條斷掉的掃描線
       if (st.cut) {
         g.font = FONT(12); g.textAlign = 'left';
-        g.fillText('LINE CUT', DX + 10, h - 10);
+        g.fillText('LINE CUT', DX + 16, h - 8);
         g.fillStyle = '#000';
         for (let k = 0; k < 5; k++) {
           const y = 8 + ((k * 37 + (st.dealer * 11 + st.player * 7) * 13) % (h - 16));
@@ -7418,6 +7419,8 @@ const World = (() => {
     selfHigh: poseMat([-1, 0, 0], [0, 0, 1], [0, 1, 0], [0.3, -0.03, 0.017]),
     // 鋸槍管時另一隻手按住平放在桌上的槍：手掌壓在機匣朝上的那一面，手指往玩家那邊搭過去（槍平放時 +z 朝上、+y 朝莊家）
     steady: poseMat([1, 0, 0], [0, 0, 1], [0, -1, 0], [0.03, 0.04, 0.033]),
+    // 槍直立（扳機護弓朝下）時從上面按住護木：掌心朝下貼在槍管上，手指往側面搭過去（臉往下放的角色對自己開槍用）
+    pumpTop: poseMat([1, 0, 0], [0, 1, 0], [0, 0, 1], [0.2, 0.035, -0.02]),
   };
 
   const tmp = V(), tmp2 = V();
@@ -7716,10 +7719,13 @@ const World = (() => {
         // 槍斜躺在桌上頂下巴時（臉往下放的角色）照一般的握法
         const self = gunPose === 'dealerAimSelf' && faceDY() >= -0.2;
         src = gun;
-        local = i === 0 ? (self ? HOLD.selfLow : HOLD.trigger) : (self ? HOLD.selfHigh : HOLD.pump);
+        const selfLow = gunPose === 'dealerAimSelf' && !self;
+        local = i === 0 ? (self ? HOLD.selfLow : HOLD.trigger) : (self ? HOLD.selfHigh : selfLow ? HOLD.pumpTop : HOLD.pump);
         w = D.grips[i]; curl = 0.9 * w;
         // 槍托抵肩時握把離肩膀很近，手肘往外、往下放（大約跟肩膀一樣高；再高看起來像在聳肩）
         if (local === HOLD.trigger) pole.lerp(V(side * 0.45, D.bodyDrop > 0 ? -0.04 : -0.3, 0), w);
+        // 槍斜在下巴下面（手拿得很近）：手肘往兩旁張開，不垂到桌框下、也不擋到臉
+        if (selfLow) pole.lerp(V(side * 0.75, 0, 0.05), w);
       }
       const tp = rest, tq = restQ;
       if (src) {
@@ -8160,10 +8166,13 @@ const World = (() => {
     hover: () => ({ pos: V(-0.02, 0.06, -0.08), quat: e2q(-PI / 2 + 0.25, PI / 2 - 0.32, 0) }),
     lifted: () => ({ pos: V(0.16, 0.4, 0.74), quat: e2q(0.15, PI / 2 + 0.55, 0.12) }),
     aimDealer: () => ({ pos: V(0.11, 0.43, 0.68), quat: e2q(0, PI / 2 + 0.02, 0.14) }),
-    aimSelf: () => ({ pos: V(0.0, 0.49, 0.32), quat: e2q(0, -PI / 2, 0.16) }),
+    // 槍拿近一點、槍口斜斜朝上對著自己的臉，看得到整支槍管從畫面左上方朝你伸過來
+    //（以前離鏡頭快一公尺、正對鏡頭，只看到遠處一個黑圈）
+    aimSelf: () => ({ pos: V(0.06, 0.44, 0.5), quat: e2q(0, -PI / 2 - 0.2, 0.32) }),
     // 槍托在握握把那隻手那一側、臉的旁邊，槍口對著你
     // 臉往下放之後（faceDY），槍跟著降到下巴旁邊、下面（不穿過下顎），槍管還是在桌面上方
-    dealerAimPlayer: () => ({ pos: V(-0.128 + 0.37 * faceDY(), 0.42 + 0.8 * faceDY(), -0.46 - 0.1 * -faceDY()), quat: e2q(0, -PI / 2 + 0.077 - 0.28 * faceDY(), 0.145 + 0.12 * faceDY()) }),
+    // 臉往下放的角色：身體前傾、把槍舉高往你這邊推，槍口對著你的座位（遠遠地正對鏡頭只看得到一個小點）
+    dealerAimPlayer: () => faceDY() < -0.2 ? { pos: V(-0.2, 0.2, -0.32), quat: e2q(0, -PI / 2 + 0.25, 0.28) } : ({ pos: V(-0.128 + 0.37 * faceDY(), 0.42 + 0.8 * faceDY(), -0.46 - 0.1 * -faceDY()), quat: e2q(0, -PI / 2 + 0.077 - 0.28 * faceDY(), 0.145 + 0.12 * faceDY()) }),
     // 莊家拿槍、放槍的中途：拖到自己面前橫放（槍口朝他的左手邊），兩手都搆得到
     dealerPull: () => ({ pos: V(0.02, 0.03, -0.56), quat: e2q(-PI / 2, 0, 0) }),
     // 槍口頂著下巴：臉沒往下放時槍直立在腿上；臉往下放（faceDY，下巴快貼到桌子）時槍斜躺在桌上，槍托在桌面、槍口往上頂住下巴
@@ -8259,8 +8268,9 @@ const World = (() => {
     s.position.copy(tmp2);
     scene.add(s);
     spent.push(s);
-    // 落在槍左邊、兩排道具格中間的空地（以前落在槍放回去的位置，彈殼會壓在槍底下）
-    const from = tmp2.clone(), to = V(R(-0.36, -0.2), 0.016, R(-0.12, 0.05));
+    // 落在槍左邊、兩排道具格中間的走道，一發一個位置往左排（以前落在同一小塊地方，彈殼疊成一坨互相穿插）
+    const k = spent.length - 1;
+    const from = tmp2.clone(), to = V(-0.2 - 0.075 * (k % 5) + R(-0.012, 0.012), 0.016, -0.09 + 0.075 * Math.floor(k / 5) + R(-0.012, 0.012));
     const ry = R(0, PI * 2), spin = PI / 2 + PI * 4;
     anim(0.7, t => {
       s.position.lerpVectors(from, to, t);
@@ -8619,7 +8629,8 @@ const World = (() => {
     },
 
     async inverter(m, c) {
-      const top = () => gun.localToWorld(V(0.02, 0.0, 0.0)).add(V(0, 0.055, 0));
+      // 懸在機匣正上方、底部剛好碰到槍身（以前放得太低，盒子嵌進槍裡、手指穿過槍）
+      const top = () => gun.localToWorld(V(0.02, 0.0, 0.0)).add(V(0, 0.082, 0));
       await fly(m, top, 0.75, { arc: 0.06, q: () => qFlat(c.user) });
       SFX.play('inverter');
       const center = () => gun.localToWorld(V(0.02, 0, 0));
@@ -8767,8 +8778,9 @@ const World = (() => {
   let oppPads = null;
   function buildOppPads() {
     oppPads = new T.Group();
-    const body = std(0x0c0909, { roughness: 0.6, metalness: 0.1 });
-    const rim = std(0x2a2220, { roughness: 0.5, metalness: 0.2 });
+    // 不反光的深色（打在臉上的窄光照到時，反光的材質會變成兩塊淺灰方塊）
+    const body = std(0x080606, { roughness: 1, metalness: 0, envMapIntensity: 0 });
+    const rim = std(0x1c1716, { roughness: 1, metalness: 0, envMapIntensity: 0 });
     const cord = std(0x070505, { roughness: 0.35 });
     const pads = [];
     for (const sx of [-1, 1]) {
@@ -9123,22 +9135,39 @@ const World = (() => {
   // 拿槍：左手先伸到桌子中間握住護木，把槍拖到自己面前（橫放），右手再握住握把（手搆不到桌子中間的握把，以前整個人會撲到桌上）
   async function dealerTakeGun(dur = 1.6) {
     const k = dur / 1.6;
-    D.itemHold[1] = { obj: gun, mat: HOLD.pump, curl: 0.85 };
+    // 槍平躺在桌上：左手從上面按住槍身拖過來（托在下面的握法會讓手指朝上變成爪子）
+    D.itemHold[1] = { obj: gun, mat: HOLD.steady, curl: 0.45 };
     await anim(0.55 * k, t => { D.itemGrip[1] = t; });
     SFX.play('place', 0.8);
     await gunTo('dealerPull', 0.6 * k);
     await dealerGripHand(0, true, 0.45 * k);
-    // 左手換成拿槍的握法（同一個握點，不會跳）
-    D.grips[1] = 1; D.itemGrip[1] = 0; D.itemHold[1] = null;
+    // 左手改握護木
+    D.itemHold[1] = null; D.itemGrip[1] = 0; D.grips[1] = 0;
+    await dealerGripHand(1, true, 0.3 * k);
   }
-  // 放回槍：先放到面前，右手放開，左手握著護木把槍推回桌子中間再放開
+  // 放回槍：先放到面前，右手放開，左手握著護木把槍推回桌子中間再放開。
+  // 放到一半輪到你、你已經拿起槍（別的 gunTo 接手）：馬上放手，不再把槍拉回桌上
   async function dealerPutGun(dur = 1.6) {
     const k = dur / 1.6;
-    await gunTo('dealerPull', 0.6 * k);
+    let my = 0;
+    const move = (name, d) => { const p = gunTo(name, d); my = gunToken; return p; };
+    const taken = () => {
+      if (my === gunToken) return false;
+      D.itemHold[1] = null; D.itemGrip[1] = 0; D.grips[0] = D.grips[1] = 0;
+      return true;
+    };
+    await move('dealerPull', 0.6 * k);
+    if (taken()) return;
     SFX.play('place', 1.6);
-    D.itemHold[1] = { obj: gun, mat: HOLD.pump, curl: 0.85 }; D.itemGrip[1] = 1; D.grips[1] = 0;
+    // 左手從護木換到槍身上面（放開再按上去，不會瞬間跳過去）
+    await dealerGripHand(1, false, 0.2 * k);
+    if (taken()) return;
+    D.itemHold[1] = { obj: gun, mat: HOLD.steady, curl: 0.45 };
+    await anim(0.25 * k, t => { D.itemGrip[1] = t; });
     await dealerGripHand(0, false, 0.3 * k);
-    await gunTo('rest', 0.5 * k);
+    if (taken()) return;
+    await move('rest', 0.5 * k);
+    if (taken()) return;
     await anim(0.3 * k, t => { D.itemGrip[1] = 1 - t; });
     D.itemHold[1] = null; D.itemGrip[1] = 0;
   }
@@ -9166,8 +9195,9 @@ const World = (() => {
   async function dealerHit() {
     D.head.updateMatrixWorld();
     bloodBurst(D.head.localToWorld(V(0, 0.17, 0.05)));
+    // 往後倒的角度收小（以前轉 0.9 弧度，飛出去的途中頭和手臂翻成一團），主要是整個人往後飛進黑暗
     await anim(0.35, t => {
-      seatBack(t, 0.25, 1.3, 0.9);
+      seatBack(t, 0.12, 1.6, 0.4);
       D.nod = -0.7 * Math.sin(Math.min(1, t * 2) * PI / 2);
       // 中彈：嘴張大、眼睛睜大
       face({ jaw: 0.32 * Math.min(1, t * 3), wide: Math.min(1, t * 3), brow: -0.8 });
@@ -9441,7 +9471,8 @@ const World = (() => {
     get dealer() { return lowered({ pos: [0, 0.68, 0.95], look: [0, 0.68, -1.05], fov: 34 }); },
     // 拉遠一點：太近時手和袖子飄在畫面上、桌上的槍橫在鏡頭前
     get dealerItem() { return lowered({ pos: [0.34, 0.8, 0.72], look: [0, 0.42, -0.85], fov: 50 }); },
-    get dealerAimMe() { return lowered({ pos: [0, 0.66, 1.18], look: [0, 0.48, -0.4], fov: 44 }, false); },
+    // 從你座位稍微往右下看：槍口幾乎對著鏡頭、看得到一截槍管與握槍的手，後面是莊家的臉
+    get dealerAimMe() { return faceDY() < -0.2 ? { pos: [0.16, 0.44, 0.62], look: [-0.12, 0.3, -0.5], fov: 44 } : lowered({ pos: [0, 0.66, 1.18], look: [0, 0.48, -0.4], fov: 44 }, false); },
     get dealerSelf() { return lowered({ pos: [0.25, 0.62, 0.55], look: [0, 0.6, -1.0], fov: 40 }); },
     lifted: { pos: [0, 0.78, 1.36], look: [0, 0.3, -0.6], fov: 56 },
     get aimDealer() { return lowered({ pos: [0.02, 0.62, 1.28], look: [0, 0.55, -1.0], fov: 46 }, false); },
@@ -9752,7 +9783,7 @@ const World = (() => {
     showShells, loadShells, ejectShell, clearSpent, peek, unpeek,
     syncItems, clearItems, useItem, setDealerCuffed,
     onFx(fn) { handlers.fx = fn; },
-    dealerGrip, dealerGripHand, dealerTakeGun, dealerPutGun, dealerHolding: () => D.grips[0] + D.grips[1] > 0.5, dealerLean, dealerHit, dealerFall, dealerFlinch, resetDealer, lampOff,
+    dealerGrip, dealerGripHand, dealerTakeGun, dealerPutGun, dealerHolding: () => D.grips[0] + D.grips[1] > 0.5 || !!(D.itemHold[1] && D.itemHold[1].obj === gun), dealerLean, dealerHit, dealerFall, dealerFlinch, resetDealer, lampOff,
     cutPower, setPower, oppHit, oppDown, oppRevive, setMpLayout, setQuality, setCharacter, coinFlip,
     // 舊名字：外觀現在是整個角色
     setDealerSkin: id => setCharacter(id),
@@ -10106,7 +10137,8 @@ const UI = (() => {
     if (on) {
       // 照原版：輪到你時鏡頭從高處往下看整張桌子
       World.cam('turn', 0.9);
-      World.gunTo('rest', 0.5);
+      // 莊家還在把槍推回桌子中間：讓他推完（你這時拿起槍，他會馬上放手）
+      if (!World.dealerHolding()) World.gunTo('rest', 0.5);
     } else hideAim();
   }
 
@@ -10432,6 +10464,8 @@ const UI = (() => {
 
   async function dealerDown() {
     const s0 = Game.s;
+    // 你舉著的槍放回桌上（不然一直留在畫面下方）；莊家自己拿著的就跟著他倒下
+    if (!World.dealerHolding()) World.gunTo('rest', 0.5);
     World.cam('dealer', 0.5);
     SFX.play('creak');
     SFX.sting('hit2', { gain: 0.8 });
